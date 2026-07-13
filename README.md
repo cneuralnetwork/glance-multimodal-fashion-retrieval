@@ -155,7 +155,22 @@ The adapter output includes standard PEFT weights plus `glance_adapter_manifest.
 records the local base checkpoint and targeted modules. Keep its base FashionCLIP snapshot fixed
 when serving the adapter, and always reindex after changing either model or adapter.
 
-Then open `http://127.0.0.1:8000`. The API accepts:
+### Try the measured website
+
+In this prepared workspace, the complete 1,000-image LoRA demo starts with one command:
+
+```bash
+bash scripts/serve_gpu_demo.sh
+```
+
+Then open `http://127.0.0.1:8000`. The launcher checks the Qdrant index, corpus, local base
+models, adapter, and CUDA before starting. Override `GLANCE_PORT`, `GLANCE_HOST`, or
+`GLANCE_DEVICE` when needed. The first query loads both model towers; subsequent searches on the
+tested RTX 4060 take roughly 100--300 ms of model time.
+
+The website includes all five assignment prompts, scene/style filters, adjustable top-k, parsed
+query intent, per-result score evidence, a full-image inspector, and shareable query URLs. The API
+accepts:
 
 ```json
 POST /api/search

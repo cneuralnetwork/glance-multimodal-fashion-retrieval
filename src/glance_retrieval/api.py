@@ -48,7 +48,22 @@ def create_app(service: RetrievalService | None = None, settings: Settings | Non
     @app.get("/api/health")
     async def health() -> dict[str, object]:
         active = app.state.service
-        return {"status": "ok", "index_loaded": active is not None, "corpus_size": len(active.records) if active else None}
+        corpus_size: int | None = len(active.records) if active else None
+        if corpus_size is None and settings.resolved_records_path.is_file():
+            with settings.resolved_records_path.open(encoding="utf-8") as handle:
+                corpus_size = sum(1 for line in handle if line.strip())
+        backend = "qdrant-server" if settings.qdrant_url.startswith(("http://", "https://")) else "embedded-qdrant"
+        profile = active.model_profile if active else "Generic CLIP + FashionCLIP"
+        if active is None and settings.fashion_adapter:
+            profile += " · measured LoRA"
+        return {
+            "status": "ready" if active is not None else "standby",
+            "index_loaded": active is not None,
+            "corpus_size": corpus_size,
+            "model_profile": profile,
+            "backend": backend,
+            "device": settings.device,
+        }
 
     @app.post("/api/search", response_model=SearchResponse)
     async def search(request: SearchRequest, active_service: RetrievalService = Depends(get_service)) -> SearchResponse:

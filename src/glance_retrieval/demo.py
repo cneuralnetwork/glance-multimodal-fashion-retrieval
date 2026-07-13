@@ -74,5 +74,8 @@ def build_fixture_service(work_dir: Path) -> RetrievalService:
     encoders = EncoderPair(DeterministicEmbedder(128), DeterministicEmbedder(128))
     indexed, _ = index_records(records, store=store, encoders=encoders, crop_dir=work_dir / "crops", recreate=True)
     retriever = AttributeAwareRetriever(records=indexed, store=store, encoders=encoders)
-    return RetrievalService(retriever=retriever, records={record.image_id: record for record in indexed})
-
+    return RetrievalService(
+        retriever=retriever,
+        records={record.image_id: record for record in indexed},
+        model_profile="Deterministic visual fixture",
+    )
