@@ -1,0 +1,73 @@
+"""Offline retrieval evaluation and reproducible binary relevance metrics."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from .io import read_jsonl, write_json
+from .retrieval import AttributeAwareRetriever
+
+
+class EvaluationQuery(BaseModel):
+    query_id: str
+    text: str
+    relevant_image_ids: list[str] = Field(min_length=1)
+    split: str = "test"
+    category: str = "semantic"
+
+
+def load_qrels(path: Path) -> list[EvaluationQuery]:
+    return read_jsonl(path, EvaluationQuery)
+
+
+def _dcg(relevance: list[int]) -> float:
+    return sum(value / math.log2(index + 2) for index, value in enumerate(relevance))
+
+
+def score_rankings(rankings: dict[str, list[str]], qrels: list[EvaluationQuery]) -> dict[str, float]:
+    metrics: dict[str, list[float]] = {"recall_at_1": [], "recall_at_5": [], "recall_at_10": [], "ndcg_at_10": []}
+    for item in qrels:
+        relevant = set(item.relevant_image_ids)
+        ranking = rankings[item.query_id]
+        for cutoff in (1, 5, 10):
+            metrics[f"recall_at_{cutoff}"].append(float(bool(relevant.intersection(ranking[:cutoff]))))
+        gains = [int(image_id in relevant) for image_id in ranking[:10]]
+        ideal = [1] * min(len(relevant), 10)
+        metrics["ndcg_at_10"].append(_dcg(gains) / _dcg(ideal) if ideal else 0.0)
+    return {key: sum(values) / len(values) if values else 0.0 for key, values in metrics.items()}
+
+
+def evaluate_retriever(retriever: AttributeAwareRetriever, qrels: list[EvaluationQuery]) -> dict[str, float]:
+    rankings = {item.query_id: [result.image_id for result in retriever.search(item.text, k=10)[1]] for item in qrels}
+    return score_rankings(rankings, qrels)
+
+
+def evaluate_global_variant(
+    retriever: AttributeAwareRetriever, qrels: list[EvaluationQuery], *, vector_name: str
+) -> dict[str, float]:
+    """Evaluate a single global embedding branch against the same fixed qrels."""
+
+    embedder = retriever.encoders.generic if vector_name == "generic" else retriever.encoders.fashion
+    rankings: dict[str, list[str]] = {}
+    for item in qrels:
+        vector = embedder.embed_texts([item.text])[0]
+        hits = retriever.store.search_images(vector_name, vector, limit=10)
+        rankings[item.query_id] = [str(hit.payload.get("image_id", hit.point_id)) for hit in hits]
+    return score_rankings(rankings, qrels)
+
+
+def evaluate_variants(retriever: AttributeAwareRetriever, qrels: list[EvaluationQuery]) -> dict[str, dict[str, float]]:
+    """Produce the report's three directly comparable ablations."""
+
+    return {
+        "vanilla_clip": evaluate_global_variant(retriever, qrels, vector_name="generic"),
+        "fashionclip_only": evaluate_global_variant(retriever, qrels, vector_name="fashion"),
+        "attribute_aware": evaluate_retriever(retriever, qrels),
+    }
+
+
+def write_metrics(metrics: object, path: Path) -> None:
+    write_json(path, metrics)

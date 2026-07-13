@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Glance, an attribute-aware fashion image retrieval lab." />
+    <title>Glance — Fashion Retrieval Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead reveal">
+        <a class="wordmark" href="/" aria-label="Glance home">GLANCE<span>°</span></a>
+        <p class="eyebrow">Multimodal retrieval / 01—26</p>
+      </header>
+
+      <section class="hero reveal delay-1" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="kicker"><span></span> Search the whole look</p>
+          <h1 id="hero-title">Find the <em>right</em> image, not just a similar one.</h1>
+          <p class="intro">Glance separates scene, style, and localized garment evidence—so “red tie, white shirt” stays exactly that.</p>
+        </div>
+        <aside class="method-card">
+          <span class="method-number">01</span>
+          <p>Two visual spaces.<br />One compositional verdict.</p>
+          <div class="method-rule"></div>
+          <small>FashionCLIP + garment crops<br />Generic CLIP + scene context</small>
+        </aside>
+      </section>
+
+      <section class="search-panel reveal delay-2" aria-label="Fashion image search">
+        <form id="search-form">
+          <label class="search-label" for="query">Describe an image</label>
+          <div class="query-row">
+            <input id="query" name="query" type="search" autocomplete="off" value="A red tie and a white shirt in a formal setting" />
+            <button id="submit" type="submit"><span>Search</span><b aria-hidden="true">↗</b></button>
+          </div>
+          <div class="filter-row">
+            <span>Refine</span>
+            <label><input type="checkbox" name="scene" value="office" /> office</label>
+            <label><input type="checkbox" name="scene" value="urban_street" /> city</label>
+            <label><input type="checkbox" name="scene" value="park" /> park</label>
+            <label><input type="checkbox" name="scene" value="home" /> home</label>
+            <label><input type="checkbox" name="style" value="formal" /> formal</label>
+            <label><input type="checkbox" name="style" value="casual" /> casual</label>
+          </div>
+        </form>
+      </section>
+
+      <section class="examples reveal delay-3" aria-label="Example queries">
+        <span>Try a prompt</span>
+        <button type="button" data-query="A person in a bright yellow raincoat">yellow raincoat</button>
+        <button type="button" data-query="Professional business attire inside a modern office">office formal</button>
+        <button type="button" data-query="Someone wearing a blue shirt sitting on a park bench">blue shirt / park</button>
+        <button type="button" data-query="Casual weekend outfit for a city walk">weekend city walk</button>
+      </section>
+
+      <section class="results" aria-live="polite" aria-busy="false">
+        <div class="results-head">
+          <div>
+            <p class="eyebrow">Ranked archive</p>
+            <h2 id="result-title">Ready when you are.</h2>
+          </div>
+          <p id="intent" class="intent">Garment-level match explanations appear here.</p>
+        </div>
+        <div id="status" class="status">Enter a prompt to query the indexed collection.</div>
+        <div id="gallery" class="gallery"></div>
+      </section>
+
+      <footer>
+        <p>Built for the Glance ML internship assignment.</p>
+        <p>Attribute-aware / local-first / auditable</p>
+      </footer>
+    </main>
+    <template id="result-card-template">
+      <article class="result-card">
+        <div class="image-wrap"><img alt="" loading="lazy" /><span class="rank"></span></div>
+        <div class="result-meta">
+          <div><p class="score"></p><h3></h3></div>
+          <p class="caption"></p>
+          <div class="tags"></div>
+        </div>
+      </article>
+    </template>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
+
