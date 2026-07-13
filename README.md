@@ -10,7 +10,7 @@ Unlike a single global CLIP embedding, Glance separately indexes whole-image con
 
 - `indexer/` behavior in `src/glance_retrieval`: Fashionpedia/Open Images curation, local annotation, palette colors, LoRA training, and Qdrant indexing.
 - `retriever/` behavior in the same package: natural-language query parsing, multi-vector candidate fusion, AND-style compositional reranking, FastAPI API, and a small web demo.
-- A reproducible evaluation protocol, gold-query template, and a clearly labeled controlled acceptance set covering all five assignment prompts.
+- A reproducible 22-query held-out Fashionpedia benchmark, saved baseline/post-LoRA metrics, and a clearly labeled controlled acceptance set covering all five assignment prompts.
 - [Submission PDF](output/pdf/glance_multimodal_fashion_retrieval.pdf) and its source at [docs/submission.tex](docs/submission.tex).
 
 ## Why this is better than vanilla CLIP
@@ -65,7 +65,7 @@ The final searchable corpus has exactly 1,000 images:
 
 The 300 context slots remain balanced at 75 office, 75 urban-street, 75 park, and 75 home examples. The Open Images candidate pool is a proposal, not assumed ground truth: its rendered contact sheets and audit CSV are part of the pipeline. The five synthetic probes are visibly labelled `synthetic` in the JSONL and are excluded from LoRA training and broad benchmark claims.
 
-The optional LoRA training recipe uses 5,000 additional, non-overlapping Fashionpedia train images. The submitted runtime index uses the base FashionCLIP checkpoint; no untrained adapter is presented as an improvement. Assets, embeddings, and model weights are deliberately excluded from Git; manifests and scripts make them reproducible. Review the underlying dataset terms before redistributing images.
+The completed LoRA experiment uses 5,000 additional, non-overlapping Fashionpedia train images. One epoch completed all 625 batches and the resulting adapter was used to rebuild both the 700-image validation index and 1,000-image final demo index. Assets, embeddings, and model weights are deliberately excluded from Git; manifests, qrels, metrics, and scripts make the run reproducible. Review the underlying dataset terms before redistributing images.
 
 ## Quick start
 
@@ -130,12 +130,24 @@ uv run glance assemble-corpus --fashionpedia data/processed/fashionpedia_700.jso
 Train and index:
 
 ```bash
-# Optional: run this only on the separate 5,000-image Fashionpedia train split.
-# It trains a real rank-16 adapter over FashionCLIP's differentiable MLP projections.
+# Materialize 5,000 official training images from a Fashionpedia parquet shard.
+uv run glance curate-fashionpedia-train \
+  --parquet data/raw/fashionpedia/hf_train/data/train-00000-of-00007-fe108070118553c3.parquet \
+  --category-annotations data/raw/fashionpedia/instances_attributes_val2020.json \
+  --images data/raw/fashionpedia/hf_train/images \
+  --output data/processed/fashionpedia_train_5000.jsonl
+
+# Train the measured rank-16 adapter over FashionCLIP's differentiable MLP projections.
 uv run glance train-lora --records-path data/processed/fashionpedia_train_5000.jsonl \
-  --base-model models/marqo-fashionCLIP --output artifacts/fashionclip-lora
-# Set GLANCE_FASHION_ADAPTER=artifacts/fashionclip-lora, then rebuild the fashion vectors.
-uv run glance index --records-path data/processed/corpus.jsonl --recreate
+  --base-model models/marqo-fashionCLIP \
+  --output artifacts/fashionclip-lora-5000-e1 --epochs 1 --batch-size 8
+
+# Rebuild the complete corpus with the measured adapter.
+uv run glance index --records-path data/processed/corpus.jsonl \
+  --fashion-adapter artifacts/fashionclip-lora-5000-e1 --batch-size 8 --recreate
+
+# Serve with the same adapter and Qdrant location used for indexing.
+export GLANCE_FASHION_ADAPTER=artifacts/fashionclip-lora-5000-e1
 uv run glance serve
 ```
 
@@ -160,17 +172,36 @@ PYTHONPATH=src python -m glance_retrieval.cli serve --fixture
 
 ## Evaluation
 
-After the final audit, copy `data/evaluation/gold_queries.template.jsonl` to `data/evaluation/gold_queries.jsonl`, replace every `REPLACE_AFTER_AUDIT` ID with verified real-image positives, add 25 paraphrased held-out queries, then run:
+The checked-in experiment uses 700 Fashionpedia validation images and 22 frozen queries: 12 single-attribute and 10 compositional requests. Garment categories are official Fashionpedia annotations; colors are deterministically inferred inside the annotated garment boxes. The 5,000 training images are disjoint from this corpus.
 
 ```bash
-uv run glance evaluate --qrels data/evaluation/gold_queries.jsonl
+uv run glance extract-fashionpedia-validation \
+  --records-path data/processed/corpus.jsonl \
+  --output data/processed/fashionpedia_val_700.jsonl
+uv run glance build-fashionpedia-qrels \
+  --records-path data/processed/fashionpedia_val_700.jsonl \
+  --output data/evaluation/fashionpedia_val_native.jsonl
+
+uv run glance evaluate \
+  --qrels data/evaluation/fashionpedia_val_native.jsonl \
+  --records-path data/processed/fashionpedia_val_700.jsonl \
+  --fashion-adapter artifacts/fashionclip-lora-5000-e1 \
+  --output artifacts/evaluation/fashionpedia_val_lora.json
 ```
 
-Report Recall@1, Recall@5, Recall@10, and nDCG@10 for:
+Measured overall results:
 
-1. generic CLIP baseline;
-2. FashionCLIP-only retrieval (or a separately trained adapter);
-3. the complete multi-vector system.
+Hit@k is the fraction of queries with at least one relevant result in the first k; Recall@k is the fraction of all annotated relevant images recovered.
+
+| System | H@1 | H@5 | H@10 | R@10 | nDCG@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vanilla CLIP | 27.27% | 54.55% | 72.73% | 13.26% | 0.2482 |
+| Base FashionCLIP only | 63.64% | 72.73% | 81.82% | 17.88% | 0.3741 |
+| Base attribute-aware | 68.18% | 72.73% | 86.36% | 47.25% | 0.6875 |
+| LoRA FashionCLIP only | 45.45% | 86.36% | 90.91% | 24.26% | 0.4315 |
+| **LoRA attribute-aware** | **68.18%** | **81.82%** | **95.45%** | **52.07%** | **0.7315** |
+
+On the compositional subset, the full system's H@5 improves from 50% to 70%, H@10 from 80% to 100%, true R@10 from 36.09% to 41.69%, and nDCG@10 from 0.4461 to 0.5093 after LoRA. FashionCLIP-only H@1 drops, so the result is a deeper-recall/ranking gain rather than an across-the-board improvement.
 
 `data/evaluation/gold_queries.controlled.jsonl` is a separate visual acceptance check for the five sparse official prompts; it is not a substitute for a real held-out benchmark. The acceptance gate is a verified relevant result in top 5 for each official prompt and a higher compositional nDCG@10 than the vanilla CLIP baseline on the real audited set.
 
@@ -185,8 +216,8 @@ PYTHONPATH=src pytest -vv
 PYTHONPATH=src python -m glance_retrieval.cli --help
 ```
 
-The fixture suite exercises the API, natural-language parsing, exact color/category bindings, hard-negative caption construction, batched indexing semantics, and offline metric calculations. This workspace additionally built the full 1,000-image local Qdrant index with 3,066 usable garment crops; each disclosed synthetic acceptance probe appeared in the top 5 for its matching official prompt. This is a smoke test, not a real-world benchmark result. The real corpus manifest and images are reproducibly produced by the commands above; use the local CLIP/FashionCLIP weights and Qdrant service for the full index.
+The fixture suite exercises the API, natural-language parsing, exact color/category bindings, hard-negative caption construction, batched indexing semantics, and offline metric calculations. The measured GPU run built a 700-image validation index with 3,047 usable garment crops and a final 1,000-image index with 3,066 usable crops. Each disclosed synthetic acceptance probe appeared at rank 1 for its matching official prompt under the full system; vanilla CLIP also passed that controlled set. This is a smoke test, not a real-world context benchmark.
 
-## Repository publishing
+## Repository
 
-Publish this directory as a GitHub repository and replace the repository URL in the PDF before submission. No remote was assumed or created automatically, so existing user repositories are never modified.
+Submission repository: <https://github.com/cneuralnetwork/glance-multimodal-fashion-retrieval>

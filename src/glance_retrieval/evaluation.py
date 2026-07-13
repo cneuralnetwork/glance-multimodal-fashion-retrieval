@@ -28,12 +28,22 @@ def _dcg(relevance: list[int]) -> float:
 
 
 def score_rankings(rankings: dict[str, list[str]], qrels: list[EvaluationQuery]) -> dict[str, float]:
-    metrics: dict[str, list[float]] = {"recall_at_1": [], "recall_at_5": [], "recall_at_10": [], "ndcg_at_10": []}
+    metrics: dict[str, list[float]] = {
+        "hit_rate_at_1": [],
+        "hit_rate_at_5": [],
+        "hit_rate_at_10": [],
+        "recall_at_1": [],
+        "recall_at_5": [],
+        "recall_at_10": [],
+        "ndcg_at_10": [],
+    }
     for item in qrels:
         relevant = set(item.relevant_image_ids)
         ranking = rankings[item.query_id]
         for cutoff in (1, 5, 10):
-            metrics[f"recall_at_{cutoff}"].append(float(bool(relevant.intersection(ranking[:cutoff]))))
+            retrieved_relevant = len(relevant.intersection(ranking[:cutoff]))
+            metrics[f"hit_rate_at_{cutoff}"].append(float(retrieved_relevant > 0))
+            metrics[f"recall_at_{cutoff}"].append(retrieved_relevant / len(relevant))
         gains = [int(image_id in relevant) for image_id in ranking[:10]]
         ideal = [1] * min(len(relevant), 10)
         metrics["ndcg_at_10"].append(_dcg(gains) / _dcg(ideal) if ideal else 0.0)
@@ -66,6 +76,20 @@ def evaluate_variants(retriever: AttributeAwareRetriever, qrels: list[Evaluation
         "vanilla_clip": evaluate_global_variant(retriever, qrels, vector_name="generic"),
         "fashionclip_only": evaluate_global_variant(retriever, qrels, vector_name="fashion"),
         "attribute_aware": evaluate_retriever(retriever, qrels),
+    }
+
+
+def evaluate_with_breakdown(retriever: AttributeAwareRetriever, qrels: list[EvaluationQuery]) -> dict[str, object]:
+    """Evaluate overall plus category slices without mixing compositional and simple queries."""
+
+    by_category: dict[str, dict[str, dict[str, float]]] = {}
+    for category in sorted({item.category for item in qrels}):
+        subset = [item for item in qrels if item.category == category]
+        by_category[category] = evaluate_variants(retriever, subset)
+    return {
+        "query_count": len(qrels),
+        "overall": evaluate_variants(retriever, qrels),
+        "by_category": by_category,
     }
 
 

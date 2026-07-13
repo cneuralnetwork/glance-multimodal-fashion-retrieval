@@ -26,6 +26,12 @@
 \lhead{\small\textsc{Glance / ML Internship Assignment}}
 \rhead{\small\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \lhead{\small\textsc{Glance / ML Internship Assignment}}%
+  \rhead{\small\thepage}%
+  \renewcommand{\headrulewidth}{0.4pt}%
+}
 \titleformat{\section}{\Large\bfseries\color{ink}}{\thesection}{0.7em}{}
 \titleformat{\subsection}{\large\bfseries\color{ink}}{\thesubsection}{0.6em}{}
 \setlist[itemize]{leftmargin=1.15em,itemsep=0.3em,topsep=0.35em}
@@ -43,7 +49,7 @@
 \begin{tabularx}{\linewidth}{@{}>{\bfseries}l X@{}}
 Assignment & Glance ML Internship Assignment \\
 Deliverables & Indexer, retriever, FastAPI website, evaluation workflow, and this report \\
-Codebase & Accompanying Glance repository. This environment does not publish user repositories automatically; publish this folder to GitHub and add that URL before submission. \\
+Codebase & \href{https://github.com/cneuralnetwork/glance-multimodal-fashion-retrieval}{github.com/cneuralnetwork/glance-multimodal-fashion-retrieval} \\
 Core claim & Localized garment evidence and attribute-aware reranking solve failure modes of a single global CLIP embedding. \\
 \end{tabularx}
 
@@ -54,7 +60,7 @@ Core claim & Localized garment evidence and attribute-aware reranking solve fail
 
 \section{Problem and success criteria}
 
-The task is text-to-image retrieval over diverse fashion photographs. A correct result must jointly understand (1) garment category and color, (2) setting and activity, and (3) style or occasion. The assembled corpus is 1,000 images: 700 Fashionpedia examples for reliable localized apparel attributes, 295 Open Images examples proposed by native scene labels and a meaningful native Person box, and five explicitly disclosed, training-excluded controlled visual probes. The 300 context slots remain balanced at 75 office, street, park, and home examples.
+The task is text-to-image retrieval over diverse fashion photographs. A correct result must jointly understand (1) garment category and color, (2) setting and activity, and (3) style or occasion. The assembled searchable corpus is 1,000 images: 700 Fashionpedia examples for reliable localized apparel attributes, 295 Open Images examples proposed by native scene labels and a meaningful native Person box, and five explicitly disclosed, training-excluded controlled visual probes. The 300 context slots remain balanced at 75 office, street, park, and home examples. A separate set of 5,000 official Fashionpedia training images is disjoint from the 700-image validation corpus used for the retrieval experiment.
 
 The system is evaluated against the five supplied prompts, including the difficult composition ``a red tie and a white shirt.'' Success means that the top results visibly satisfy all stated constraints, not merely that their filenames or captions overlap with query words.
 
@@ -76,7 +82,7 @@ Full supervised detector/reranker & Highest potential precision. & Requires cost
 
 \subsection{Indexing workflow}
 
-Fashionpedia provides instance masks, category labels, and fine-grained attributes. These are the highest-confidence garment records. Garment colors are read from native attributes when possible and otherwise inferred from the mask region using a fixed twelve-color CIE Lab palette. For the context subset, Open Images first supplies a broad candidate pool, then retains images with a native Person box occupying at least 3% of the frame; this removes many tiny people, posters, and monitor-screen false positives. Qwen2.5-VL can produce strict JSON for scene, activity, style, garments, colors, and a factual caption; rendered contact sheets and CSV approval make its output auditable. Five manually inspected synthetic probes cover sparse official prompt combinations and are visibly tagged as such; they are excluded from LoRA training and real-world benchmark claims.
+Fashionpedia provides instance masks, category labels, and fine-grained attributes. These are the highest-confidence garment records. Garment colors are read from native attributes when possible and otherwise inferred from the mask region using a fixed twelve-color CIE Lab palette. For the context subset, Open Images first supplies a broad candidate pool, then retains images with a native Person box occupying at least 3% of the frame; this removes many tiny people, posters, and monitor-screen false positives. Qwen2.5-VL can produce strict JSON for scene, activity, style, garments, colors, and a factual caption; rendered contact sheets and CSV approval make its output auditable. Five manually inspected synthetic probes cover sparse official prompt combinations and are visibly tagged as such; they are excluded from LoRA training and real-image benchmark claims.
 
 \begin{center}
 \small
@@ -98,7 +104,7 @@ Each localized garment crop receives an additional FashionCLIP vector. Qdrant st
 
 \subsection{Fashion adaptation workflow}
 
-The repository implements a training recipe over 5,000 Fashionpedia train images disjoint from the retrieval corpus. Native annotations generate deterministic captions such as ``a person wearing a red tie and a white shirt.'' A rank-16 LoRA adapts the differentiable \texttt{c\_fc}/\texttt{c\_proj} transformer MLP projections in FashionCLIP's image and text towers, with contrastive image-text loss plus a margin loss against color-binding hard negatives. Its fused attention projections remain frozen because the public Marqo wrapper exposes them under inference mode; using the underlying local OpenCLIP checkpoint avoids a silently non-differentiable fine-tuning path. For example, the negative caption swaps the two colors while keeping the nouns: ``a white tie and a red shirt.'' The saved PEFT adapter includes a base-model manifest and is loaded through configuration before reindexing. The submitted runtime index uses the reproducible base FashionCLIP checkpoint; no untrained or unreported adapter weights are represented as an improvement.
+The completed training run uses 5,000 official Fashionpedia train images disjoint from the retrieval validation set. Native annotations generate deterministic captions such as ``a person wearing a red tie and a white shirt.'' A rank-16 LoRA adapts the differentiable \texttt{c\_fc}/\texttt{c\_proj} transformer MLP projections in FashionCLIP's image and text towers, with contrastive image-text loss plus a margin loss against color-binding hard negatives. Its fused attention projections remain frozen because the public Marqo wrapper exposes them under inference mode; using the underlying local OpenCLIP checkpoint avoids a silently non-differentiable fine-tuning path. For example, the negative caption swaps the two colors while keeping the nouns: ``a white tie and a red shirt.'' One epoch completed all 625 batches (batch size 8, gradient accumulation 4, seed 19) with mean training loss 0.4477. The saved PEFT adapter and base-model manifest were then loaded for both validation and final-corpus reindexing.
 
 \subsection{Retrieval workflow}
 
@@ -116,22 +122,41 @@ S = 0.30S_{generic} + 0.25S_{fashion} + 0.30\min_i(S_{garment,i}) + 0.15S_{metad
 
 The minimum across garment requirements encodes an AND relationship. A candidate with a perfect white shirt but a blue tie receives a low garment score for the red-tie, white-shirt request. The API returns the parsed intent, matched attributes, and the four score components so a reviewer can inspect why a result ranked highly.
 
-\section{Evaluation plan}
+\clearpage
+\section{Experimental protocol and measured results}
 
-The repository includes a gold-query JSONL template with all five official prompts. After final auditing, it is filled with verified \emph{real-image} positives and extended with 25 paraphrased held-out queries. The same fixed qrels evaluate three ablations: generic CLIP baseline, FashionCLIP-only, and the full system. A separate controlled-acceptance qrels file points only to the five synthetic probes; it is a deterministic smoke test for the official prompts, not a substitute for held-out real-world metrics.
+The real-image experiment is closed-world retrieval over 700 Fashionpedia validation images. Its 22 frozen queries contain 12 single-attribute requests and 10 multi-garment compositions. Relevance sets are complete within this corpus: garment categories come from official Fashionpedia annotations, while colors are deterministically derived from annotated garment regions using the fixed palette. The 5,000-image LoRA training set has zero image-ID overlap with this validation set. The same qrels and candidate corpus evaluate generic CLIP, FashionCLIP-only, and the full attribute-aware system before and after adaptation. Hit@k (H@k) is the fraction of queries with at least one relevant result in the first $k$; Recall@k (R@k) is the fraction of all annotated relevant images recovered.
 
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.26\linewidth}>{\raggedright\arraybackslash}X@{}}
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-\textbf{Metric} & \textbf{Reason} \\
+\textbf{System} & \textbf{H@1} & \textbf{H@5} & \textbf{H@10} & \textbf{R@10} & \textbf{nDCG@10} \\
 \midrule
-Recall@1, @5, @10 & Measures whether a human sees at least one acceptable image quickly. \\
-nDCG@10 & Rewards putting the strongest verified matches ahead of partial matches. \\
-Compositional subset nDCG@10 & Isolates color-category and multi-garment reasoning from easier scene-only prompts. \\
-Manual query review & Catches VLM metadata errors and visually plausible but semantically wrong retrievals. \\
+Vanilla CLIP & 27.27\% & 54.55\% & 72.73\% & 13.26\% & 0.2482 \\
+Base FashionCLIP only & 63.64\% & 72.73\% & 81.82\% & 17.88\% & 0.3741 \\
+Base attribute-aware & 68.18\% & 72.73\% & 86.36\% & 47.25\% & 0.6875 \\
+LoRA FashionCLIP only & 45.45\% & 86.36\% & 90.91\% & 24.26\% & 0.4315 \\
+\textbf{LoRA attribute-aware} & \textbf{68.18\%} & \textbf{81.82\%} & \textbf{95.45\%} & \textbf{52.07\%} & \textbf{0.7315} \\
 \bottomrule
-\end{tabularx}
+\end{tabular}
+\end{center}
 
-The release gate is a verified relevant image in the top five for every official prompt and a higher compositional nDCG@10 than vanilla CLIP on the audited real set. This workspace verifies the scoring, API, parser, hard-negative generator, batched indexer, and evaluation calculations on an executable fixture corpus. It also built the full 1,000-image local Qdrant index (3,066 usable garment crops) and retrieved every disclosed controlled probe in the top five for its corresponding official prompt. That 5/5 acceptance check is operational verification, not an independent real-world performance metric; no benchmark metrics are fabricated in this report.
+The adapted full system improves H@5 by 9.09 percentage points, H@10 by 9.09 points, true R@10 by 4.82 points, and nDCG@10 by 0.0440 over the same architecture with base FashionCLIP, while holding H@1 constant. Against vanilla CLIP it improves nDCG@10 from 0.2482 to 0.7315. FashionCLIP-only H@1 regresses after the single training epoch even as its deeper recall and nDCG improve; this is evidence that the small adaptation shifts the first rank and should not be presented as a universal win.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Compositional subset} & \textbf{H@1} & \textbf{H@5} & \textbf{H@10} & \textbf{R@10} & \textbf{nDCG@10} \\
+\midrule
+Base attribute-aware & 40.00\% & 50.00\% & 80.00\% & 36.09\% & 0.4461 \\
+\textbf{LoRA attribute-aware} & \textbf{40.00\%} & \textbf{70.00\%} & \textbf{100.00\%} & \textbf{41.69\%} & \textbf{0.5093} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The post-LoRA validation index contains 700 whole-image points and 3,047 usable garment crops (18 invalid crops skipped). It was built and evaluated on an NVIDIA RTX 4060 Laptop GPU. The final demo index contains all 1,000 images and 3,066 usable crops. On the five supplied prompts, the full system retrieves each explicitly disclosed controlled probe at rank 1. Vanilla CLIP also passes that synthetic set, so the 5/5 result is only an operational acceptance check; it is not an independent context benchmark or evidence of model superiority.
 
 \section{Scalability and limitations}
 
@@ -143,6 +168,8 @@ Known limitations are important:
   \item VLM-generated context labels can be wrong or overly confident; audit uncertain examples and never hard-filter natural-language results on low-confidence labels.
   \item Palette colors intentionally collapse shades such as navy into blue. This is appropriate for the assignment but should become a finer learned color taxonomy for retail use.
   \item FashionCLIP is strongest for garments, not human pose or relations. The generic image branch protects contextual recall; a future cross-encoder can improve final precision.
+  \item The 22-query benchmark measures annotated fashion attributes and composition, not office, park, city, or home accuracy. Context quality still needs human-audited real-image qrels.
+  \item Color relevance is palette-derived rather than human-judged, and the small query suite has no confidence intervals. The FashionCLIP-only H@1 regression also argues for early stopping on a larger validation set.
   \item The provided corpus is deliberately small. It demonstrates the architecture, not a claim of web-scale fashion coverage.
 \end{itemize}
 
@@ -156,15 +183,17 @@ Known limitations are important:
 
 \section{Reproducibility}
 
-The codebase exposes separate commands for curation, resumable downloading, person-box filtering, contact-sheet rendering, annotation, audit application, controlled-probe construction, LoRA training, indexing, evaluation, and serving. It uses local open-source models and Qdrant rather than paid APIs. The LoRA command emits portable PEFT weights and a base-model manifest; setting the adapter path and rebuilding the index activates it. The README documents the exact command sequence; downloaded/generated image assets, embeddings, model weights, and database files are excluded from Git while manifests, prompts, and configuration are versioned.
+The codebase exposes separate commands for curation, resumable downloading, person-box filtering, contact-sheet rendering, annotation, audit application, controlled-probe construction, LoRA training, indexing, evaluation, and serving. It uses local open-source models and Qdrant rather than paid APIs. The LoRA command emits portable PEFT weights, resumable optimizer state, training metrics, and a base-model manifest; setting the adapter path and rebuilding the index activates it. Baseline and adapted metrics are saved under \texttt{artifacts/evaluation}. The README documents the exact command sequence; downloaded/generated image assets, embeddings, base-model weights, optimizer state, and database files are excluded from Git while the PEFT adapter, manifests, prompts, qrels, and configuration are versioned.
 
 \section{References}
-\begin{enumerate}[leftmargin=1.4em]
+{\small
+\begin{enumerate}[leftmargin=1.4em,itemsep=0.15em,topsep=0.2em,parsep=0pt]
   \item Fashionpedia project and download page: \url{https://fashionpedia.github.io/home/Fashionpedia_download.html}
   \item Fashionpedia dataset paper: \url{https://arxiv.org/abs/2004.12276}
   \item Open Images V7 download and annotation documentation: \url{https://storage.googleapis.com/openimages/web/download_v7.html}
   \item Marqo FashionCLIP model card: \url{https://huggingface.co/Marqo/marqo-fashionCLIP}
   \item Qdrant filtering and collection documentation: \href{https://qdrant.tech/documentation/search/filtering/}{qdrant.tech docs: filtering}
 \end{enumerate}
+}
 
 \end{document}
