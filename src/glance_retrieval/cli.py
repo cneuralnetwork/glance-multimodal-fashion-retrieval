@@ -24,7 +24,12 @@ from .dataset import (
 )
 from .demo import build_fixture_service
 from .embeddings import make_encoder_pair
-from .evaluation import evaluate_variants, load_qrels, write_metrics
+from .evaluation import evaluate_with_breakdown, load_qrels, write_metrics
+from .experiments import (
+    build_fashionpedia_validation_qrels,
+    build_hf_fashionpedia_train_records,
+    select_fashionpedia_validation_records,
+)
 from .indexer import index_records
 from .io import read_jsonl, write_jsonl
 from .schemas import ImageRecord
@@ -47,6 +52,60 @@ def curate_fashionpedia(
     records = build_fashionpedia_records(annotations, images, limit=limit, seed=seed)
     write_jsonl(output, records)
     print(f"[green]Wrote {len(records)} native Fashionpedia records to {output}[/green]")
+
+
+@app.command("curate-fashionpedia-train")
+def curate_fashionpedia_train(
+    parquet: Path = typer.Option(..., exists=True, readable=True, help="Official Fashionpedia train parquet shard."),
+    category_annotations: Path = typer.Option(
+        Path("data/raw/fashionpedia/instances_attributes_val2020.json"),
+        exists=True,
+        readable=True,
+        help="Official Fashionpedia category taxonomy JSON.",
+    ),
+    images: Path = typer.Option(Path("data/raw/fashionpedia/hf_train/images")),
+    output: Path = typer.Option(Path("data/processed/fashionpedia_train_5000.jsonl")),
+    limit: int = typer.Option(5_000, min=1),
+    seed: int = typer.Option(19),
+    max_garments: int = typer.Option(4, min=1, max=12),
+) -> None:
+    """Materialize a category-balanced official train split for the LoRA experiment."""
+
+    records = build_hf_fashionpedia_train_records(
+        parquet,
+        category_annotations,
+        images,
+        limit=limit,
+        seed=seed,
+        max_garments=max_garments,
+    )
+    write_jsonl(output, records)
+    print(f"[green]Wrote {len(records)} disjoint Fashionpedia train records to {output}[/green]")
+
+
+@app.command("build-fashionpedia-qrels")
+def build_fashionpedia_qrels(
+    records_path: Path = typer.Option(Path("data/processed/corpus.jsonl"), exists=True, readable=True),
+    output: Path = typer.Option(Path("data/evaluation/fashionpedia_val_native.jsonl")),
+    minimum_relevant: int = typer.Option(3, min=1),
+) -> None:
+    """Create held-out Fashionpedia validation qrels with complete in-corpus relevance labels."""
+
+    qrels = build_fashionpedia_validation_qrels(read_jsonl(records_path, ImageRecord), minimum_relevant=minimum_relevant)
+    write_jsonl(output, qrels)
+    print(f"[green]Wrote {len(qrels)} held-out Fashionpedia validation qrels to {output}[/green]")
+
+
+@app.command("extract-fashionpedia-validation")
+def extract_fashionpedia_validation(
+    records_path: Path = typer.Option(Path("data/processed/corpus.jsonl"), exists=True, readable=True),
+    output: Path = typer.Option(Path("data/processed/fashionpedia_val_700.jsonl")),
+) -> None:
+    """Extract the real Fashionpedia validation images for a closed-world relevance benchmark."""
+
+    records = select_fashionpedia_validation_records(read_jsonl(records_path, ImageRecord))
+    write_jsonl(output, records)
+    print(f"[green]Wrote {len(records)} Fashionpedia validation records to {output}[/green]")
 
 
 @app.command("select-openimages")
@@ -193,6 +252,10 @@ def train_lora_command(
     ),
     epochs: int = typer.Option(5, min=1),
     batch_size: int = typer.Option(8, min=1),
+    resume_from: Path | None = typer.Option(None, exists=True, file_okay=False, help="Existing adapter/checkpoint directory."),
+    start_batch: int | None = typer.Option(None, min=0, help="Optional deterministic batch offset override."),
+    max_batches: int | None = typer.Option(None, min=1, help="Checkpoint after this many batches; resume to continue."),
+    seed: int = typer.Option(19, help="Deterministic train-pair order."),
 ) -> None:
     records = read_jsonl(records_path, ImageRecord)
     settings = get_settings()
@@ -202,6 +265,10 @@ def train_lora_command(
         model_name=base_model or settings.fashion_model,
         epochs=epochs,
         batch_size=batch_size,
+        resume_from=resume_from,
+        start_batch=start_batch,
+        max_batches=max_batches,
+        seed=seed,
     )
     print(f"[green]LoRA complete: {metrics}[/green]")
 
@@ -213,10 +280,18 @@ def index(
     output: Path | None = typer.Option(None, help="Optional crop-enriched JSONL output; defaults to updating the input file."),
     recreate: bool = typer.Option(False, help="Recreate Qdrant collections before indexing."),
     qdrant_url: str | None = typer.Option(None),
+    fashion_adapter: Path | None = typer.Option(None, exists=True, file_okay=False, help="Optional PEFT FashionCLIP adapter."),
     batch_size: int = typer.Option(32, min=1, help="Embedding and Qdrant upsert batch size."),
+    start: int = typer.Option(0, min=0, help="Record offset for resumable shard indexing."),
+    limit: int | None = typer.Option(None, min=1, help="Maximum records in this resumable index shard."),
 ) -> None:
     settings = get_settings()
-    records = read_jsonl(records_path, ImageRecord)
+    if fashion_adapter:
+        settings = settings.model_copy(update={"fashion_adapter": str(fashion_adapter)})
+    all_records = read_jsonl(records_path, ImageRecord)
+    records = all_records[start : start + limit if limit else None]
+    if not records:
+        raise typer.BadParameter("The selected index shard is empty.", param_hint="--start")
     encoders = make_encoder_pair(
         settings.generic_model,
         settings.fashion_model,
@@ -235,8 +310,14 @@ def index(
         )
     finally:
         store.close()
-    write_jsonl(output or records_path, enriched)
-    print(f"[green]Indexed {stats.image_points} images and {stats.garment_points} garment crops ({stats.skipped_without_crop} skipped).[/green]")
+    if output:
+        write_jsonl(output, enriched)
+    elif start == 0 and limit is None:
+        write_jsonl(records_path, enriched)
+    print(
+        f"[green]Indexed shard {start}:{start + len(records)} — {stats.image_points} images and "
+        f"{stats.garment_points} garment crops ({stats.skipped_without_crop} skipped).[/green]"
+    )
 
 
 @app.command("evaluate")
@@ -244,13 +325,22 @@ def evaluate(
     qrels: Path = typer.Option(Path("data/evaluation/gold_queries.jsonl"), exists=True, readable=True),
     output: Path = typer.Option(Path("artifacts/evaluation/full_system.json")),
     records_path: Path | None = typer.Option(None),
+    qdrant_url: str | None = typer.Option(None),
+    fashion_adapter: Path | None = typer.Option(None, exists=True, file_okay=False, help="Optional PEFT FashionCLIP adapter."),
 ) -> None:
     settings = get_settings()
+    updates: dict[str, object] = {}
     if records_path:
-        settings = settings.model_copy(update={"records_path": records_path})
+        updates["records_path"] = records_path
+    if qdrant_url:
+        updates["qdrant_url"] = qdrant_url
+    if fashion_adapter:
+        updates["fashion_adapter"] = str(fashion_adapter)
+    if updates:
+        settings = settings.model_copy(update=updates)
     service = RetrievalService.from_settings(settings)
     try:
-        metrics = evaluate_variants(service.retriever, load_qrels(qrels))
+        metrics = evaluate_with_breakdown(service.retriever, load_qrels(qrels))
     finally:
         service.close()
     write_metrics(metrics, output)

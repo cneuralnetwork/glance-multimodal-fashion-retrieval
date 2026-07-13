@@ -100,6 +100,7 @@ class OpenClipFashionEmbedder:
         model_dir: str | Path,
         device: str = "auto",
         adapter_dir: str | Path | None = None,
+        adapter_trainable: bool = False,
     ) -> None:
         try:
             import logging
@@ -141,7 +142,7 @@ class OpenClipFashionEmbedder:
                 from peft import PeftModel
             except ImportError as exc:  # pragma: no cover - optional adapter runtime
                 raise RuntimeError("Install `.[ml]` including peft to load a FashionCLIP LoRA adapter.") from exc
-            self.model = PeftModel.from_pretrained(self.model, str(adapter_path))
+            self.model = PeftModel.from_pretrained(self.model, str(adapter_path), is_trainable=adapter_trainable)
         self.model.eval()
 
     @property

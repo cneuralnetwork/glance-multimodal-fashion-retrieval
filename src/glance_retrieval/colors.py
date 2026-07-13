@@ -53,6 +53,17 @@ def _crop_pixels(image: Image.Image, bbox: BoundingBox | None, mask: np.ndarray 
     return pixels
 
 
+def _palette_color_from_image(image: Image.Image, *, bbox: BoundingBox | None, mask: np.ndarray | None) -> str:
+    """Return the nearest display color without reopening a source image."""
+
+    pixels = _crop_pixels(image, bbox, mask)
+    if len(pixels) == 0:
+        raise ValueError("cannot infer color from an empty garment region")
+    median_lab = _rgb_to_lab(np.median(pixels, axis=0, keepdims=True))[0]
+    distances = np.linalg.norm(_PALETTE_LAB - median_lab, axis=1)
+    return COLORS[int(np.argmin(distances))]
+
+
 def infer_palette_color(
     image_path: str | Path,
     *,
@@ -66,10 +77,17 @@ def infer_palette_color(
     """
 
     with Image.open(image_path) as image:
-        pixels = _crop_pixels(image, bbox, mask)
-    if len(pixels) == 0:
-        raise ValueError("cannot infer color from an empty garment region")
-    median_lab = _rgb_to_lab(np.median(pixels, axis=0, keepdims=True))[0]
-    distances = np.linalg.norm(_PALETTE_LAB - median_lab, axis=1)
-    return COLORS[int(np.argmin(distances))]
+        return _palette_color_from_image(image, bbox=bbox, mask=mask)
 
+
+def infer_palette_colors(image_path: str | Path, bboxes: list[BoundingBox | None]) -> list[str | None]:
+    """Infer multiple box colors in one image decode for efficient train-set preparation."""
+
+    with Image.open(image_path) as image:
+        colors: list[str | None] = []
+        for bbox in bboxes:
+            try:
+                colors.append(_palette_color_from_image(image, bbox=bbox, mask=None) if bbox else None)
+            except (OSError, ValueError):
+                colors.append(None)
+        return colors
