@@ -122,3 +122,5 @@ class SearchResponse(BaseModel):
     intent: QueryIntent
     results: list[SearchResult]
     corpus_size: int
+    elapsed_ms: float = Field(ge=0)
+    model_profile: str

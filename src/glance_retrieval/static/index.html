@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Glance, an attribute-aware fashion image retrieval lab." />
+    <meta name="theme-color" content="#f2eee4" />
+    <meta name="description" content="Glance is an evidence-aware fashion and context image retrieval lab." />
     <title>Glance — Fashion Retrieval Lab</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,81 +12,152 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
+    <div class="grain" aria-hidden="true"></div>
     <main class="shell">
       <header class="masthead reveal">
         <a class="wordmark" href="/" aria-label="Glance home">GLANCE<span>°</span></a>
-        <p class="eyebrow">Multimodal retrieval / 01—26</p>
+        <nav aria-label="Primary navigation">
+          <a href="#method">Method</a>
+          <a href="#results">Archive</a>
+          <a href="https://github.com/cneuralnetwork/glance-multimodal-fashion-retrieval" target="_blank" rel="noreferrer">Code ↗</a>
+        </nav>
+        <div id="runtime-pill" class="runtime-pill is-checking" role="status">
+          <i aria-hidden="true"></i><span>Checking index</span>
+        </div>
       </header>
 
       <section class="hero reveal delay-1" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="kicker"><span></span> Search the whole look</p>
-          <h1 id="hero-title">Find the <em>right</em> image, not just a similar one.</h1>
-          <p class="intro">Glance separates scene, style, and localized garment evidence—so “red tie, white shirt” stays exactly that.</p>
+          <p class="kicker"><span></span> Multimodal fashion retrieval / GPU measured</p>
+          <h1 id="hero-title">Search by the <br class="mobile-break" /><em>look.</em><br />Rank by the evidence.</h1>
+          <p class="intro">Describe the garment, color, setting, and mood. Glance searches the full frame, then checks localized clothing evidence before it decides.</p>
         </div>
-        <aside class="method-card">
-          <span class="method-number">01</span>
-          <p>Two visual spaces.<br />One compositional verdict.</p>
-          <div class="method-rule"></div>
-          <small>FashionCLIP + garment crops<br />Generic CLIP + scene context</small>
+        <aside class="metric-rail" aria-label="Measured system highlights">
+          <div><strong>1,000</strong><span>indexed looks</span></div>
+          <div><strong>3,066</strong><span>garment crops</span></div>
+          <div><strong>.7315</strong><span>held-out nDCG@10</span></div>
         </aside>
       </section>
 
-      <section class="search-panel reveal delay-2" aria-label="Fashion image search">
+      <section class="search-stage reveal delay-2" aria-label="Fashion image search">
         <form id="search-form">
-          <label class="search-label" for="query">Describe an image</label>
-          <div class="query-row">
-            <input id="query" name="query" type="search" autocomplete="off" value="A red tie and a white shirt in a formal setting" />
-            <button id="submit" type="submit"><span>Search</span><b aria-hidden="true">↗</b></button>
+          <div class="search-topline">
+            <label class="search-label" for="query"><span>01</span> Describe the frame you want</label>
+            <fieldset class="result-count" aria-label="Number of results">
+              <legend>Show</legend>
+              <label><input type="radio" name="k" value="4" /><span>04</span></label>
+              <label><input type="radio" name="k" value="8" checked /><span>08</span></label>
+              <label><input type="radio" name="k" value="12" /><span>12</span></label>
+            </fieldset>
           </div>
+          <div class="query-row">
+            <input id="query" name="query" type="search" autocomplete="off" spellcheck="true" value="A red tie and a white shirt in a formal setting" aria-describedby="query-help" />
+            <button id="submit" type="submit"><span>Search archive</span><b aria-hidden="true">↗</b></button>
+          </div>
+          <p id="query-help" class="visually-hidden">Use a natural-language description including clothing, color, place, or style.</p>
           <div class="filter-row">
-            <span>Refine</span>
-            <label><input type="checkbox" name="scene" value="office" /> office</label>
-            <label><input type="checkbox" name="scene" value="urban_street" /> city</label>
-            <label><input type="checkbox" name="scene" value="park" /> park</label>
-            <label><input type="checkbox" name="scene" value="home" /> home</label>
-            <label><input type="checkbox" name="style" value="formal" /> formal</label>
-            <label><input type="checkbox" name="style" value="casual" /> casual</label>
+            <span class="filter-heading">Refine</span>
+            <div class="filter-group" role="group" aria-label="Scene filters">
+              <label><input type="checkbox" name="scene" value="office" /><span>office</span></label>
+              <label><input type="checkbox" name="scene" value="urban_street" /><span>city</span></label>
+              <label><input type="checkbox" name="scene" value="park" /><span>park</span></label>
+              <label><input type="checkbox" name="scene" value="home" /><span>home</span></label>
+            </div>
+            <div class="filter-divider" aria-hidden="true"></div>
+            <div class="filter-group" role="group" aria-label="Style filters">
+              <label><input type="checkbox" name="style" value="formal" /><span>formal</span></label>
+              <label><input type="checkbox" name="style" value="casual" /><span>casual</span></label>
+              <label><input type="checkbox" name="style" value="outerwear" /><span>outerwear</span></label>
+            </div>
+            <button id="clear-filters" class="clear-filters" type="button">Clear</button>
           </div>
         </form>
       </section>
 
-      <section class="examples reveal delay-3" aria-label="Example queries">
-        <span>Try a prompt</span>
-        <button type="button" data-query="A person in a bright yellow raincoat">yellow raincoat</button>
-        <button type="button" data-query="Professional business attire inside a modern office">office formal</button>
-        <button type="button" data-query="Someone wearing a blue shirt sitting on a park bench">blue shirt / park</button>
-        <button type="button" data-query="Casual weekend outfit for a city walk">weekend city walk</button>
+      <section class="prompt-strip reveal delay-3" aria-label="Assignment example queries">
+        <span class="prompt-label">Try the benchmark</span>
+        <div class="prompt-list">
+          <button type="button" data-query="A person in a bright yellow raincoat"><b>01</b> Yellow raincoat</button>
+          <button type="button" data-query="Professional business attire inside a modern office"><b>02</b> Modern office</button>
+          <button type="button" data-query="Someone wearing a blue shirt sitting on a park bench"><b>03</b> Blue shirt / park</button>
+          <button type="button" data-query="Casual weekend outfit for a city walk"><b>04</b> Weekend city walk</button>
+          <button type="button" data-query="A red tie and a white shirt in a formal setting"><b>05</b> Red tie / white shirt</button>
+        </div>
       </section>
 
-      <section class="results" aria-live="polite" aria-busy="false">
+      <section id="method" class="method-band reveal delay-3" aria-labelledby="method-title">
+        <div class="method-title-wrap">
+          <p class="section-index">How it reads a look</p>
+          <h2 id="method-title">One query.<br /><em>Four signals.</em></h2>
+        </div>
+        <ol class="method-grid">
+          <li><span>01</span><h3>Scene</h3><p>Generic CLIP keeps office, park, street, and home context in view.</p></li>
+          <li><span>02</span><h3>Fashion</h3><p>LoRA-adapted FashionCLIP represents the full outfit in a specialist space.</p></li>
+          <li><span>03</span><h3>Garments</h3><p>Localized crops bind each requested color to the correct clothing category.</p></li>
+          <li><span>04</span><h3>Verdict</h3><p>An AND-style reranker rewards evidence that satisfies the complete request.</p></li>
+        </ol>
+      </section>
+
+      <section id="results" class="results" aria-live="polite" aria-busy="false">
         <div class="results-head">
           <div>
-            <p class="eyebrow">Ranked archive</p>
+            <p class="section-index">Ranked archive</p>
             <h2 id="result-title">Ready when you are.</h2>
           </div>
-          <p id="intent" class="intent">Garment-level match explanations appear here.</p>
+          <div class="run-summary">
+            <p id="latency">No query yet</p>
+            <p id="corpus-label">Awaiting index status</p>
+          </div>
         </div>
-        <div id="status" class="status">Enter a prompt to query the indexed collection.</div>
+        <div id="intent" class="intent-row" aria-label="Parsed query intent">
+          <span class="intent-empty">Parsed attributes will appear here.</span>
+        </div>
+        <div id="status" class="status">Choose a benchmark prompt or write your own description.</div>
         <div id="gallery" class="gallery"></div>
       </section>
 
       <footer>
-        <p>Built for the Glance ML internship assignment.</p>
-        <p>Attribute-aware / local-first / auditable</p>
+        <div><a class="footer-mark" href="/">GLANCE°</a><p>Evidence-aware fashion retrieval.</p></div>
+        <div class="footer-meta"><p>FashionCLIP + LoRA</p><p>Generic CLIP / Qdrant</p><p>Local-first / auditable</p></div>
       </footer>
     </main>
+
     <template id="result-card-template">
       <article class="result-card">
-        <div class="image-wrap"><img alt="" loading="lazy" /><span class="rank"></span></div>
+        <button class="image-wrap" type="button" aria-label="Inspect result">
+          <img alt="" loading="lazy" />
+          <span class="rank"></span>
+          <span class="card-action">Inspect ↗</span>
+        </button>
         <div class="result-meta">
-          <div><p class="score"></p><h3></h3></div>
+          <div class="result-heading"><h3></h3><p class="score"></p></div>
           <p class="caption"></p>
           <div class="tags"></div>
+          <details class="evidence">
+            <summary>Score evidence <span>+</span></summary>
+            <div class="score-grid"></div>
+          </details>
         </div>
       </article>
     </template>
+
+    <dialog id="result-dialog" aria-labelledby="dialog-title">
+      <button class="dialog-close" type="button" aria-label="Close result inspector">×</button>
+      <div class="dialog-layout">
+        <div class="dialog-image"><img alt="" /></div>
+        <div class="dialog-copy">
+          <p class="section-index" id="dialog-rank"></p>
+          <h2 id="dialog-title"></h2>
+          <p id="dialog-caption" class="dialog-caption"></p>
+          <div id="dialog-tags" class="tags"></div>
+          <div class="dialog-rule"></div>
+          <p class="section-index">Why this ranked</p>
+          <div id="dialog-scores" class="dialog-scores"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <noscript><p class="noscript">This interactive search demo needs JavaScript enabled.</p></noscript>
     <script src="/static/app.js"></script>
   </body>
 </html>
-
